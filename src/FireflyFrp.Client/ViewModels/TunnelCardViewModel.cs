@@ -39,7 +39,6 @@ public sealed partial class TunnelCardViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _canCopy;
     [ObservableProperty] private bool _isTakeoverVisible;
-    [ObservableProperty] private string _copyButtonText = "复制";
     [ObservableProperty] private Brush _statusBrush = ClosedBrush;
 
     public bool CanToggle => !IsBusy;
@@ -270,7 +269,6 @@ public sealed partial class TunnelCardViewModel : ObservableObject
         _stopRequested = false;
         IsBusy = true;
         ErrorText = "";
-        CopyButtonText = "复制";
         try
         {
             UserInfo? user = _session.CurrentUser;
@@ -427,23 +425,22 @@ public sealed partial class TunnelCardViewModel : ObservableObject
         await StartAsync(forceRotate: true);
     }
 
-    [RelayCommand]
-    private async Task CopyAddressAsync()
+    /// <summary>Copies the public address; returns true when it was copied.</summary>
+    public Task<bool> TryCopyAddressAsync()
     {
         if (!CanCopy)
         {
-            return;
+            return Task.FromResult(false);
         }
         try
         {
             Clipboard.SetText(PublicAddress);
-            CopyButtonText = "已复制";
-            await Task.Delay(1800);
-            CopyButtonText = "复制";
+            return Task.FromResult(true);
         }
         catch
         {
             ErrorText = "复制失败，请重试。";
+            return Task.FromResult(false);
         }
     }
 

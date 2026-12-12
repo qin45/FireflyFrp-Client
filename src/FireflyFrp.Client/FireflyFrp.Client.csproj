@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>FireflyFrp</AssemblyName>
     <RootNamespace>FireflyFrp.Client</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.3</Version>
     <Authors>FireflyFrp</Authors>
     <Product>FireflyFrp Client</Product>
     <!-- Compress bundled assemblies in the single-file build; cuts the

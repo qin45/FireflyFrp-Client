@@ -196,10 +196,10 @@ They are deleted when a tunnel stops or the client exits. Logs are written to:
 - Stopping a tunnel intentionally does not show raw frpc logs; only abnormal exits show an error tail
 - Public address:
   - While offline the row shows "Start the tunnel to open the public address"
-    and the copy button is disabled
   - TCP/UDP: `host:port`
   - HTTP/HTTPS: `http://domain` / `https://domain`
-  - **Copy** writes the address to the clipboard
+  - While online the address is clickable: it turns accent-colored on hover,
+    and clicking copies it to the clipboard with a "Copied to clipboard" toast
 - Per-tunnel traffic
 - Switch to start/stop
 - **Take over**: when the tunnel is running in another client, reset the token and take it over
