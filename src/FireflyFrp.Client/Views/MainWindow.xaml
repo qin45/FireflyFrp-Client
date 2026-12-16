@@ -229,7 +229,7 @@
                                             </Grid.ColumnDefinitions>
                                             <ui:Button Grid.Column="0"
                                                        Content="接管"
-                                                       Appearance="Secondary"
+                                                       Appearance="Transparent"
                                                        Command="{Binding TakeoverCommand}"
                                                        HorizontalAlignment="Left"
                                                        Visibility="{Binding IsTakeoverVisible, Converter={StaticResource BoolToVisibility}}" />
