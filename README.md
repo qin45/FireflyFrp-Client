@@ -13,6 +13,13 @@ A **C# WPF / .NET 10** desktop client for FireflyFrp. It provides:
 - Minimize-to-tray and configurable close behavior, including "don't ask again"
 - Bundled Windows `frpc.exe`; no separate installation required
 
+## Repositories
+
+- Server: <https://github.com/qin45/FireflyFrp-Server>
+- Linux client: <https://github.com/qin45/FireflyFrp-Linux-Client>
+- Android client: <https://github.com/qin45/FireflyFrp-Andriod-Client>
+- Modified frp core (frps/frpc source): <https://github.com/qin45/FireflyFrp-Core>
+
 ---
 
 ## 1. Requirements

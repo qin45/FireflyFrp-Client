@@ -13,6 +13,13 @@
 - 最小化到托盘；关闭时选择“直接退出”或“最小化到托盘”，支持“下次不再提示”
 - 内置 Windows `frpc.exe`，无需单独安装
 
+## 相关仓库
+
+- 服务端：<https://github.com/qin45/FireflyFrp-Server>
+- Linux 客户端：<https://github.com/qin45/FireflyFrp-Linux-Client>
+- Android 客户端：<https://github.com/qin45/FireflyFrp-Andriod-Client>
+- 修改版 frp 内核（frps/frpc 源码）：<https://github.com/qin45/FireflyFrp-Core>
+
 ---
 
 ## 1. 环境要求
