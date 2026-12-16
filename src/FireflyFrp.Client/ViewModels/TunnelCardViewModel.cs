@@ -564,6 +564,24 @@ public sealed partial class TunnelCardViewModel : ObservableObject
                 return;
             }
 
+            var notice = FriendlyExitNotice(info.LogTail);
+            if (notice is not null)
+            {
+                if (notice.Length == 0)
+                {
+                    // 令牌失效（通常已被其他客户端接管）：按正常断开处理。
+                    StatusText = "隧道已关闭";
+                    StatusBrush = ClosedBrush;
+                    _ = SafeRefreshAsync();
+                    return;
+                }
+                ErrorText = notice;
+                StatusText = "连接断开";
+                StatusBrush = ErrorBrush;
+                _ = SafeRefreshAsync();
+                return;
+            }
+
             var tail = info.LogTail
                 .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .LastOrDefault();
@@ -583,6 +601,51 @@ public sealed partial class TunnelCardViewModel : ObservableObject
             StatusBrush = ErrorBrush;
             _ = SafeRefreshAsync();
         });
+    }
+
+    /// <summary>
+    /// 识别服务器拒绝登录的退出原因。返回 null 表示不是登录拒绝；
+    /// 返回空字符串表示隧道令牌失效（被视为已接管或正常断开）。
+    /// </summary>
+    private static string? FriendlyExitNotice(string? logTail)
+    {
+        if (string.IsNullOrWhiteSpace(logTail))
+        {
+            return null;
+        }
+        const string marker = "login to the server failed:";
+        var index = logTail.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0)
+        {
+            return null;
+        }
+        var reason = logTail[(index + marker.Length)..].Split(['\r', '\n'])[0].Trim();
+        const string suffix = ". With loginFailExit enabled";
+        var suffixIndex = reason.IndexOf(suffix, StringComparison.OrdinalIgnoreCase);
+        if (suffixIndex >= 0)
+        {
+            reason = reason[..suffixIndex].Trim();
+        }
+        var lower = reason.ToLowerInvariant();
+        if (lower.Contains("invalid tunnel token") || lower.Contains("unknown tunnel"))
+        {
+            return "";
+        }
+        if (lower.Contains("traffic exhausted"))
+        {
+            return "流量已耗尽，隧道已自动关闭，请联系管理员充值。";
+        }
+        if (lower.Contains("user is disabled"))
+        {
+            return "账号已被禁用，请联系管理员。";
+        }
+        if (lower.StartsWith("at most "))
+        {
+            return "同时开启的隧道数量已达上限。";
+        }
+        return string.IsNullOrWhiteSpace(reason)
+            ? "隧道登录被服务器拒绝。"
+            : $"隧道登录被服务器拒绝：{reason}";
     }
 
     private static bool ContainsError(string? text)
