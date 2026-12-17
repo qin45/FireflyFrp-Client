@@ -23,6 +23,8 @@ public sealed partial class TunnelCardViewModel : ObservableObject
     private bool _stopRequested;
     private bool _trafficExhausted;
     private bool _wasRunning;
+    private volatile bool _capturingStartExit;
+    private volatile FrpcExitInfo? _startAttemptExit;
 
     public event EventHandler? Deleted;
 
@@ -316,34 +318,135 @@ public sealed partial class TunnelCardViewModel : ObservableObject
                 config = await RotateAndSaveAsync();
             }
 
-            StatusText = "启动中…";
-            StatusBrush = StartingBrush;
-            await _session.Frpc.StartAsync(Id, config, OnFrpcExit);
-            IsRunning = true;
-            _wasRunning = true;
-            IsTakeoverVisible = false;
+            var attempt = 0;
+            while (true)
+            {
+                StatusText = "启动中…";
+                StatusBrush = StartingBrush;
+                _startAttemptExit = null;
+                _capturingStartExit = true;
+                try
+                {
+                    await _session.Frpc.StartAsync(Id, config, OnFrpcStartExit);
+                }
+                catch
+                {
+                    _capturingStartExit = false;
+                    throw;
+                }
+                IsRunning = true;
+                _wasRunning = true;
+                IsTakeoverVisible = false;
 
-            if (_trafficExhausted)
-            {
-                await _session.Frpc.StopAsync(Id);
-                IsRunning = false;
-                return;
-            }
+                if (_trafficExhausted)
+                {
+                    _capturingStartExit = false;
+                    await _session.Frpc.StopAsync(Id);
+                    IsRunning = false;
+                    return;
+                }
 
-            var active = await WaitForActiveAsync();
-            if (_trafficExhausted)
-            {
-                IsRunning = false;
-                return;
-            }
-            if (!active)
-            {
+                var active = await WaitForActiveAsync();
+                if (_trafficExhausted)
+                {
+                    _capturingStartExit = false;
+                    IsRunning = false;
+                    return;
+                }
+                if (active)
+                {
+                    _capturingStartExit = false;
+                    StatusText = "在线";
+                    StatusBrush = OnlineBrush;
+                    await SafeRefreshAsync();
+                    return;
+                }
+
+                var exit = _startAttemptExit;
+                if (exit is null && !_session.Frpc.IsRunning(Id))
+                {
+                    // 等待退出回调写入日志摘要（进程退出处理有约 150ms 延迟）
+                    for (var j = 0; j < 8 && _startAttemptExit is null; j++)
+                    {
+                        await Task.Delay(100);
+                    }
+                    exit = _startAttemptExit;
+                }
+
+                if (attempt == 0 && exit is not null &&
+                    FriendlyExitNotice(exit.LogTail) is { Length: 0 })
+                {
+                    // 令牌无效/隧道不存在：刷新服务端状态，判断是本机配置过期还是已被其他客户端接管
+                    _capturingStartExit = false;
+                    await _session.Frpc.StopAsync(Id);
+                    UserInfo? freshUser = null;
+                    var sessionLost = false;
+                    try
+                    {
+                        freshUser = await _session.Api.GetUserAsync();
+                        _session.CurrentUser = freshUser;
+                    }
+                    catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+                    {
+                        sessionLost = true;
+                    }
+                    catch
+                    {
+                        // 无法确认服务端状态，按普通启动失败处理
+                    }
+                    if (sessionLost)
+                    {
+                        IsRunning = false;
+                        _wasRunning = false;
+                        ErrorText = "登录已失效，请重新登录。";
+                        StatusText = "启动失败";
+                        StatusBrush = ErrorBrush;
+                        return;
+                    }
+                    if (freshUser is not null)
+                    {
+                        var freshTunnel = freshUser.Tunnels.FirstOrDefault(t => t.Id == Id);
+                        if (freshTunnel is null)
+                        {
+                            IsRunning = false;
+                            _wasRunning = false;
+                            ErrorText = "找不到隧道。";
+                            StatusText = "启动失败";
+                            StatusBrush = ErrorBrush;
+                            return;
+                        }
+                        if (freshTunnel.Active)
+                        {
+                            IsRunning = false;
+                            _wasRunning = false;
+                            UpdateFrom(freshTunnel);
+                            ErrorText = "该隧道正在其他客户端运行，请确认后再启动。";
+                            StatusText = "其他客户端";
+                            StatusBrush = RemoteBrush;
+                            await SafeRefreshAsync();
+                            return;
+                        }
+                        _session.TunnelConfigs.Delete(Id);
+                        config = await RotateAndSaveAsync();
+                        attempt++;
+                        continue;
+                    }
+                }
+
+                // 启动失败：根据退出日志给出原因
+                _capturingStartExit = false;
                 if (_session.Frpc.IsRunning(Id))
                 {
                     await _session.Frpc.StopAsync(Id);
                 }
                 IsRunning = false;
-                if (string.IsNullOrWhiteSpace(ErrorText))
+                _wasRunning = false;
+                var notice = exit is not null ? FriendlyExitNotice(exit.LogTail) : null;
+                if (!string.IsNullOrEmpty(notice))
+                {
+                    ErrorText = notice;
+                }
+                else if (string.IsNullOrWhiteSpace(ErrorText))
                 {
                     ErrorText = "隧道未上线，请查看 frpc 日志。";
                 }
@@ -351,10 +454,6 @@ public sealed partial class TunnelCardViewModel : ObservableObject
                 StatusBrush = ErrorBrush;
                 return;
             }
-
-            StatusText = "在线";
-            StatusBrush = OnlineBrush;
-            await SafeRefreshAsync();
         }
         catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -369,6 +468,7 @@ public sealed partial class TunnelCardViewModel : ObservableObject
         }
         finally
         {
+            _capturingStartExit = false;
             IsBusy = false;
             IsTakeoverVisible = IsActive && !IsRunning;
             // If a start failed, re-apply the switch position from the source.
@@ -539,6 +639,17 @@ public sealed partial class TunnelCardViewModel : ObservableObject
             await Task.Delay(500);
         }
         return false;
+    }
+
+    private void OnFrpcStartExit(FrpcExitInfo info)
+    {
+        // 启动等待期间先暂存退出信息，由 StartAsync 统一处理（必要时自动换取新令牌重试）
+        if (_capturingStartExit)
+        {
+            _startAttemptExit = info;
+            return;
+        }
+        OnFrpcExit(info);
     }
 
     private void OnFrpcExit(FrpcExitInfo info)

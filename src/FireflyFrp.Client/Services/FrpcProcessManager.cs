@@ -128,7 +128,13 @@ public sealed class FrpcProcessManager : IDisposable
 
     private void HandleExit(FrpcProcess instance, Action<FrpcExitInfo>? onExit)
     {
-        _processes.TryRemove(instance.TunnelId, out _);
+        // 仅当退出的仍是该隧道当前登记的进程时才清理并回调，避免旧进程误删新进程的配置或覆盖状态。
+        if (!((ICollection<KeyValuePair<string, FrpcProcess>>)_processes).Remove(
+                new KeyValuePair<string, FrpcProcess>(instance.TunnelId, instance)))
+        {
+            instance.Dispose();
+            return;
+        }
         // Give output callbacks a brief chance to drain before reading the tail.
         Thread.Sleep(150);
         var info = new FrpcExitInfo(
